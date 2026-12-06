@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f766e">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<title>Meu Carro em Dia</title>
+<style>
+:root{--bg:#f4f6f5;--card:#fff;--tx:#14211f;--mut:#5f6f6b;--pri:#0f766e;--pri2:#0b5c56;--ok:#15803d;--warn:#b45309;--bad:#b91c1c;--line:#e2e8e6}
+@media (prefers-color-scheme:dark){:root{--bg:#0e1514;--card:#17211f;--tx:#e8f0ee;--mut:#97a8a4;--line:#26332f;--pri:#2dd4bf;--pri2:#5eead4}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;padding-bottom:calc(72px + env(safe-area-inset-bottom))}
+header{background:var(--pri);color:#fff;padding:14px 16px calc(14px);padding-top:calc(14px + env(safe-area-inset-top));position:sticky;top:0;z-index:5}
+@media (prefers-color-scheme:dark){header{background:#0b3b37}}
+header h1{margin:0;font-size:18px}
+header .sub{font-size:13px;opacity:.9}
+main{padding:12px;max-width:640px;margin:0 auto}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}
+.row{display:flex;gap:8px;align-items:center}
+.sp{justify-content:space-between}
+.mut{color:var(--mut);font-size:13px}
+button,.btn{font:inherit;border:0;border-radius:10px;padding:10px 14px;background:var(--pri);color:#fff;cursor:pointer;font-weight:600}
+@media (prefers-color-scheme:dark){button,.btn{color:#04201d}}
+button.sec{background:transparent;color:var(--pri);border:1px solid var(--pri)}
+button.dng{background:var(--bad);color:#fff}
+button.sm{padding:6px 10px;font-size:14px}
+input,select,textarea{font:inherit;width:100%;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--tx)}
+label{display:block;font-size:13px;color:var(--mut);margin:10px 0 4px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.pill{display:inline-block;border-radius:999px;padding:2px 10px;font-size:12px;font-weight:700;color:#fff}
+.ok{background:var(--ok)}.warn{background:var(--warn)}.bad{background:var(--bad)}.none{background:#64748b}
+.item{border-left:5px solid var(--line);cursor:pointer}
+.item.s-ok{border-left-color:var(--ok)}.item.s-warn{border-left-color:var(--warn)}.item.s-bad{border-left-color:var(--bad)}.item.s-none{border-left-color:#64748b}
+.sum{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;text-align:center}
+.sum b{display:block;font-size:24px}
+nav{position:fixed;bottom:0;left:0;right:0;background:var(--card);border-top:1px solid var(--line);display:flex;padding-bottom:env(safe-area-inset-bottom);z-index:6}
+nav button{flex:1;background:none;color:var(--mut);border-radius:0;padding:12px 4px;font-size:13px}
+nav button.on{color:var(--pri);box-shadow:inset 0 3px 0 var(--pri)}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.5);display:flex;align-items:flex-end;justify-content:center;z-index:10}
+.modal>div{background:var(--card);width:100%;max-width:640px;max-height:92vh;overflow:auto;border-radius:18px 18px 0 0;padding:16px}
+.aviso{background:#fef3c7;color:#78350f;border-radius:10px;padding:10px;font-size:13px;margin-bottom:12px}
+.hid{display:none}
+h2{font-size:17px;margin:4px 0 10px}
+</style>
+</head>
+<body>
+<header><h1>🚗 Meu Carro em Dia</h1><div class="sub" id="hsub"></div></header>
+<main id="app"></main>
+<nav>
+  <button data-t="home" class="on">Manutenção</button>
+  <button data-t="hist">Histórico</button>
+  <button data-t="cfg">Ajustes</button>
+</nav>
+<div id="modal"></div>
+
+<script>
+'use strict';
+const KEY='meu-carro-em-dia-v1';
+const NATIVO=typeof CarroAndroid!=='undefined';
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const uid=()=>Math.random().toString(36).slice(2,10);
+const hoje=()=>new Date().toISOString().slice(0,10);
+const fmtKm=n=>n==null?'—':Number(n).toLocaleString('pt-BR')+' km';
+const fmtData=d=>d?d.split('-').reverse().join('/'):'—';
+const fmtR=n=>n==null||n===''?'—':Number(n).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
+const addMeses=(d,m)=>{const x=new Date(d+'T12:00:00');x.setMonth(x.getMonth()+m);return x.toISOString().slice(0,10)};
+const difDias=(a,b)=>Math.round((new Date(a+'T12:00:00')-new Date(b+'T12:00:00'))/864e5);
+
+// Planos sugeridos: [nome, km, meses, nota]. Sempre confira no Manual de Garantia e Manutenção do seu carro.
+const PLANO_GENERICO=[
+ ['Óleo do motor + filtro de óleo',10000,12,''],
+ ['Filtro de ar do motor',20000,12,''],
+ ['Filtro de combustível',20000,24,''],
+ ['Filtro de ar-condicionado (cabine)',15000,12,''],
+ ['Velas de ignição',40000,48,''],
+ ['Fluido de freio',40000,24,''],
+ ['Líquido de arrefecimento',60000,36,''],
+ ['Correia dentada + tensor + bomba d\'água',60000,60,''],
+ ['Correia de acessórios',60000,60,''],
+ ['Óleo do câmbio',60000,60,''],
+ ['Pastilhas e discos de freio (inspeção)',20000,12,''],
+ ['Alinhamento e balanceamento',10000,12,''],
+ ['Rodízio de pneus',10000,6,''],
+ ['Bateria (verificar)',0,48,'']
+];
+const PLANO_FLUENCE=[
+ ['Revisão periódica Renault (checklist geral)',10000,12,'A Renault recomenda revisão a cada 10.000 km ou 1 ano, o que ocorrer primeiro, em uso normal.'],
+ ['Óleo do motor + filtro de óleo',10000,12,'Motor 2.0 16V: cerca de 4,2 L com filtro (manual do proprietário). Use o óleo na especificação Renault indicada no Manual de Garantia e Manutenção.'],
+ ['Filtro de ar do motor',10000,12,'Verificar e trocar nas revisões, a cada 10.000 km (Renault).'],
+ ['Filtro de ar-condicionado (cabine)',10000,12,'Planos de revisão publicados trocam em toda revisão.'],
+ ['Filtro de combustível',20000,24,'A Renault manda consultar o documento de manutenção; planos de oficina trocam em toda revisão (10.000 km). Confirme o seu.'],
+ ['Velas de ignição',20000,24,'Plano publicado do Fluence 2.0 16V indica a cada 20.000 km. Velas de irídio duram mais. Confirme o seu.'],
+ ['Kit correia dentada (correia + tensor + bomba d\'água)',60000,48,'Kit de correias: 60.000 km ou 4 anos nos planos do Fluence (a Renault cita 80.000 km ou 4 anos para outros motores). Em carro de 2013 vale o prazo de tempo. Troque o conjunto todo.'],
+ ['Correia de acessórios (Poly-V) + esticador',60000,48,'Mesmo intervalo do kit de correias. Verifique o estado a cada revisão.'],
+ ['Líquido de arrefecimento',80000,48,'Renault: a cada 80.000 km ou 4 anos. Use produto homologado pela Renault.'],
+ ['Fluido de freio',60000,24,'Renault: 60.000 km ou 4 anos. Usei 2 anos por prudência, pois o fluido absorve umidade. Ajuste se preferir.'],
+ ['Pastilhas de freio (inspeção/troca)',20000,12,'Inspecione a cada revisão; troque conforme o desgaste.'],
+ ['Discos de freio (inspeção)',40000,48,'Planos de oficina indicam troca por volta dos 40.000 km, conforme o desgaste.'],
+ ['Alinhamento e balanceamento',10000,12,'Confira também desgaste irregular dos pneus.'],
+ ['Rodízio de pneus',10000,6,''],
+ ['Pneus (desgaste e idade)',0,60,'Troque pelo desgaste ou por volta de 5 anos. A data de fabricação (DOT) está na lateral do pneu.'],
+ ['Óleo do câmbio manual',60000,60,'Não consta no manual do proprietário online. Confirme o intervalo no Manual de Garantia e Manutenção ou na concessionária.'],
+ ['Embreagem (inspeção)',40000,0,'Inspeção; a troca depende do desgaste e do estilo de uso.'],
+ ['Amortecedores e suspensão (inspeção)',20000,12,'Veja ruídos, vazamentos e buchas. Verifique a cambagem no alinhamento.'],
+ ['Limpeza de bicos e corpo de borboleta',30000,24,'Opcional, sugestão de oficinas para evitar marcha irregular.'],
+ ['Higienização do ar-condicionado',0,12,''],
+ ['Palhetas do limpador de para-brisa',0,12,''],
+ ['Bateria (verificar)',0,48,'A bateria não requer manutenção. Substitua por uma de mesmas características.']
+];
+const PLANOS={fluence:PLANO_FLUENCE,generico:PLANO_GENERICO};
+const planoDe=v=>/fluence/i.test(v.modelo||'')?'fluence':'generico';
+const itemDe=p=>({id:uid(),nome:p[0],kmInt:p[1]||null,mesInt:p[2]||null,ultKm:null,ultData:null,nota:p[3]||''});
+
+let S=load();
+let tab='home';
+function load(){try{return JSON.parse(localStorage.getItem(KEY))||{v:[],sel:null}}catch(e){return{v:[],sel:null}}}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){alert('Não foi possível salvar os dados neste navegador.')}}
+const veic=()=>S.v.find(x=>x.id===S.sel)||S.v[0];
+
+function status(it,v){
+  const semReg=it.ultKm==null&&!it.ultData;
+  if(semReg)return{k:'none',t:'Sem registro',ord:2,det:'Informe quando foi feito pela última vez'};
+  let remKm=null,remD=null;
+  if(it.kmInt&&it.ultKm!=null)remKm=it.ultKm+it.kmInt-v.km;
+  if(it.mesInt&&it.ultData)remD=difDias(addMeses(it.ultData,it.mesInt),hoje());
+  const bad=(remKm!=null&&remKm<=0)||(remD!=null&&remD<=0);
+  const warn=(remKm!=null&&remKm<=1000)||(remD!=null&&remD<=30);
+  const partes=[];
+  if(remKm!=null)partes.push(remKm<=0?`atrasado ${fmtKm(-remKm)}`:`faltam ${fmtKm(remKm)}`);
+  if(remD!=null)partes.push(remD<=0?`vencido há ${-remD} dia(s)`:`em ${remD} dia(s) (${fmtData(addMeses(it.ultData,it.mesInt))})`);
+  // estimativa de data pela média de km/mês
+  if(remKm!=null&&remKm>0&&v.kmMes>0)partes.push(`≈ ${Math.round(remKm/v.kmMes*30)} dias pelo seu uso`);
+  const rank=remKm!=null||remD!=null?Math.min(remKm!=null?remKm/Math.max(it.kmInt,1):9,remD!=null?remD/Math.max(it.mesInt*30,1):9):9;
+  if(bad)return{k:'bad',t:'Vencido',ord:0,rank,det:partes.join(' · ')};
+  if(warn)return{k:'warn',t:'Em breve',ord:1,rank,det:partes.join(' · ')};
+  if(!partes.length)return{k:'ok',t:'Em dia',ord:3,rank,det:'Sem intervalo definido'};
+  return{k:'ok',t:'Em dia',ord:3,rank,det:partes.join(' · ')};
+}
+
+function render(){
+  document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.t===tab));
+  const v=veic();
+  $('#hsub').textContent=v?`${v.apelido||v.modelo} · ${fmtKm(v.km)}`:'Cadastre seu carro';
+  if(!v){$('#app').innerHTML=boasVindas();return}
+  $('#app').innerHTML=tab==='home'?telaHome(v):tab==='hist'?telaHist(v):telaCfg(v);
+}
+
+function boasVindas(){return `<div class="card"><h2>Bem-vindo!</h2>
+<p>Cadastre seu carro e informe a quilometragem. O app monta um plano de manutenção e avisa o que está vencendo, por km e por tempo.</p>
+<button onclick="formVeiculo()">Cadastrar meu carro</button></div>`}
+
+function telaHome(v){
+  const its=v.itens.map(i=>({i,s:status(i,v)})).sort((a,b)=>a.s.ord-b.s.ord||(a.s.rank??9)-(b.s.rank??9));
+  const c=k=>its.filter(x=>x.s.k===k).length;
+  return `
+  ${S.v.length>1?`<select onchange="S.sel=this.value;save();render()">${S.v.map(x=>`<option value="${x.id}" ${x.id===v.id?'selected':''}>${esc(x.apelido||x.modelo)}</option>`).join('')}</select><div style="height:10px"></div>`:''}
+  <div class="card"><div class="row sp"><div><div class="mut">Quilometragem atual</div><b style="font-size:26px">${fmtKm(v.km)}</b><div class="mut">atualizado em ${fmtData(v.kmData)}</div></div>
+  <button onclick="formKm()">Atualizar km</button></div></div>
+  <div class="card sum"><div><b style="color:var(--bad)">${c('bad')}</b><span class="mut">vencidos</span></div><div><b style="color:var(--warn)">${c('warn')}</b><span class="mut">em breve</span></div><div><b style="color:var(--ok)">${c('ok')}</b><span class="mut">em dia</span></div></div>
+  ${c('none')?`<div class="aviso">${c('none')} item(ns) sem registro. Toque neles e informe a última troca.</div>`:''}
+  ${its.map(({i,s})=>`<div class="card item s-${s.k}" onclick="abrirItem('${i.id}')"><div class="row sp"><b>${esc(i.nome)}</b><span class="pill ${s.k}">${s.t}</span></div>
+  <div class="mut">${s.det}</div><div class="mut">A cada ${i.kmInt?fmtKm(i.kmInt):'—'}${i.mesInt?` ou ${i.mesInt} meses`:''}</div></div>`).join('')}
+  <button class="sec" style="width:100%" onclick="formItem()">+ Adicionar item ao plano</button>`;
+}
+
+function telaHist(v){
+  const h=[...v.hist].sort((a,b)=>b.data.localeCompare(a.data)||b.km-a.km);
+  const tot=h.reduce((s,x)=>s+(Number(x.custo)||0),0);
+  return `<div class="card row sp"><div><div class="mut">Total gasto registrado</div><b style="font-size:22px">${fmtR(tot)}</b></div><button class="sec sm" onclick="formServico()">+ Serviço avulso</button></div>
+  ${h.length?h.map(x=>`<div class="card"><div class="row sp"><b>${esc(x.nome)}</b><span class="mut">${fmtData(x.data)}</span></div>
+  <div class="mut">${fmtKm(x.km)} · ${fmtR(x.custo)}${x.local?` · ${esc(x.local)}`:''}</div>${x.obs?`<div>${esc(x.obs)}</div>`:''}
+  <button class="sec sm" style="margin-top:8px" onclick="delHist('${x.id}')">Excluir</button></div>`).join(''):'<div class="card mut">Nenhum serviço registrado ainda.</div>'}`;
+}
+
+function telaCfg(v){
+  const nt=NATIVO?'app':('Notification' in window?Notification.permission:'indisponível');
+  return `<div class="card"><h2>Seu carro</h2><div class="mut">${esc([v.marca,v.modelo,v.ano,v.motor].filter(Boolean).join(' · '))}</div>
+  <div class="row" style="margin-top:10px;flex-wrap:wrap"><button class="sec" onclick="completarPlano()">Completar plano sugerido</button><button class="sec" onclick="formVeiculo('${v.id}')">Editar</button><button class="sec" onclick="formVeiculo()">+ Outro carro</button><button class="dng" onclick="delVeiculo('${v.id}')">Excluir</button></div></div>
+  <div class="card"><h2>Avisos</h2><p class="mut">${NATIVO?'No app, você recebe uma notificação do Android quando algum item estiver vencendo, e ela se repete toda semana até você atualizar. Atualize o km com frequência.':'Na versão web, os avisos aparecem quando você abre o app. Para avisos com o celular bloqueado, use o APK.'}</p>
+  <div class="row"><button class="sec" onclick="ativarAvisos()">Ativar notificações (${nt})</button><button class="sec" onclick="zap()">Enviar resumo por WhatsApp</button></div></div>
+  <div class="card"><h2>Backup dos dados</h2><p class="mut">Os dados ficam só neste aparelho. Exporte um backup de vez em quando.</p>
+  <div class="row"><button class="sec" onclick="exportar()">Exportar</button><button class="sec" onclick="$('#imp').click()">Importar</button><input id="imp" type="file" accept="application/json" class="hid" onchange="importar(this.files[0])"></div></div>
+  <div class="card"><h2>Sobre o plano</h2><p class="mut">O plano sugerido é genérico. Cada modelo tem intervalos próprios: confira no Manual de Garantia e Manutenção do seu carro ou com a concessionária e ajuste os itens (toque no item &gt; Editar).</p></div>`;
+}
+
+/* ---------- modais ---------- */
+function modal(html){$('#modal').innerHTML=`<div class="modal" onclick="if(event.target===this)fechar()"><div>${html}</div></div>`}
+function fechar(){$('#modal').innerHTML=''}
+const val=id=>document.getElementById(id).value;
+const num=id=>{const x=val(id).replace(/\./g,'').replace(',','.');return x===''?null:Number(x)};
+
+function formVeiculo(id){
+  const v=id?S.v.find(x=>x.id===id):{};
+  modal(`<h2>${id?'Editar carro':'Cadastrar carro'}</h2>
+  <label>Apelido (opcional)</label><input id="f_ap" value="${esc(v.apelido||'')}">
+  <div class="grid2"><div><label>Marca</label><input id="f_ma" value="${esc(v.marca||'')}"></div><div><label>Modelo</label><input id="f_mo" oninput="if(document.getElementById('f_plano')&&/fluence/i.test(this.value))f_plano.value='fluence'" value="${esc(v.modelo||'')}"></div>
+  <div><label>Ano</label><input id="f_an" inputmode="numeric" value="${esc(v.ano||'')}"></div><div><label>Motor / câmbio</label><input id="f_mt" value="${esc(v.motor||'')}" placeholder="2.0 manual flex"></div></div>
+  <div class="grid2"><div><label>Km atual</label><input id="f_km" inputmode="numeric" value="${v.km??''}"></div><div><label>Km rodados por mês (opcional)</label><input id="f_kmm" inputmode="numeric" value="${v.kmMes??''}"></div></div>
+  ${id?'':`<label>Plano de manutenção</label><select id="f_plano"><option value="generico">Plano genérico (conferir no manual)</option><option value="fluence">Renault Fluence 2.0 (2011-2016)</option><option value="nenhum">Sem plano (eu cadastro)</option></select>`}
+  <div class="row" style="margin-top:14px"><button onclick="salvarVeiculo('${id||''}')">Salvar</button><button class="sec" onclick="fechar()">Cancelar</button></div>`);
+}
+function salvarVeiculo(id){
+  const km=num('f_km');
+  if(!val('f_mo').trim()||km==null||km<0){alert('Informe ao menos o modelo e a quilometragem atual.');return}
+  const d={apelido:val('f_ap').trim(),marca:val('f_ma').trim(),modelo:val('f_mo').trim(),ano:val('f_an').trim(),motor:val('f_mt').trim(),km,kmMes:num('f_kmm')||0};
+  if(id){const v=S.v.find(x=>x.id===id);const mudou=km!==v.km;Object.assign(v,d);if(mudou)v.kmData=hoje()}
+  else{const v={id:uid(),...d,kmData:hoje(),itens:[],hist:[]};
+    const pl=document.getElementById('f_plano').value;if(pl!=='nenhum')v.itens=PLANOS[pl].map(itemDe);
+    S.v.push(v);S.sel=v.id}
+  save();fechar();render();avisosAoAbrir();
+}
+function delVeiculo(id){if(confirm('Excluir este carro e todo o histórico? Esta ação não pode ser desfeita.')){S.v=S.v.filter(x=>x.id!==id);S.sel=S.v[0]?.id||null;save();render()}}
+
+function formKm(){const v=veic();modal(`<h2>Atualizar quilometragem</h2><label>Km atual (painel)</label><input id="k" inputmode="numeric" value="${v.km}">
+<div class="row" style="margin-top:14px"><button onclick="salvarKm()">Salvar</button><button class="sec" onclick="fechar()">Cancelar</button></div>`)}
+function salvarKm(){const v=veic(),k=num('k');if(k==null||k<0){alert('Km inválido');return}
+  if(k<v.km&&!confirm('O km informado é menor que o anterior. Continuar?'))return;
+  v.km=k;v.kmData=hoje();save();fechar();render();avisosAoAbrir()}
+
+function abrirItem(id){const v=veic(),i=v.itens.find(x=>x.id===id),s=status(i,v);
+  modal(`<h2>${esc(i.nome)}</h2><span class="pill ${s.k}">${s.t}</span><p class="mut">${s.det}<br>Última vez: ${i.ultData?fmtData(i.ultData):'—'} · ${fmtKm(i.ultKm)}</p>${i.nota?`<div class="aviso" style="background:var(--bg);color:var(--tx)">${esc(i.nota)}</div>`:''}
+  <button style="width:100%;margin-bottom:8px" onclick="formServico('${id}')">Registrar serviço feito</button>
+  <div class="row"><button class="sec" onclick="formItem('${id}')">Editar</button><button class="sec" onclick="fechar()">Fechar</button></div>`)}
+
+function formServico(itemId){const v=veic(),i=itemId?v.itens.find(x=>x.id===itemId):null;
+  modal(`<h2>Registrar serviço</h2>
+  <label>Serviço</label><input id="s_n" value="${esc(i?.nome||'')}">
+  <div class="grid2"><div><label>Data</label><input id="s_d" type="date" value="${hoje()}"></div><div><label>Km na hora do serviço</label><input id="s_k" inputmode="numeric" value="${v.km}"></div>
+  <div><label>Valor (R$)</label><input id="s_c" inputmode="decimal"></div><div><label>Oficina</label><input id="s_l"></div></div>
+  <label>Observações</label><textarea id="s_o" rows="2"></textarea>
+  <div class="row" style="margin-top:14px"><button onclick="salvarServico('${itemId||''}')">Salvar</button><button class="sec" onclick="fechar()">Cancelar</button></div>`)}
+function salvarServico(itemId){const v=veic(),k=num('s_k'),d=val('s_d'),n=val('s_n').trim();
+  if(!n||k==null||!d){alert('Preencha serviço, data e km.');return}
+  v.hist.push({id:uid(),itemId:itemId||null,nome:n,data:d,km:k,custo:num('s_c'),local:val('s_l').trim(),obs:val('s_o').trim()});
+  if(itemId){const i=v.itens.find(x=>x.id===itemId);i.ultKm=k;i.ultData=d}
+  if(k>v.km){v.km=k;v.kmData=d}
+  save();fechar();render()}
+function delHist(id){const v=veic();if(confirm('Excluir este registro?')){v.hist=v.hist.filter(x=>x.id!==id);save();render()}}
+
+function formItem(id){const v=veic(),i=id?v.itens.find(x=>x.id===id):{};
+  modal(`<h2>${id?'Editar item':'Novo item'}</h2><label>Nome</label><input id="i_n" value="${esc(i.nome||'')}">
+  <div class="grid2"><div><label>Repetir a cada (km)</label><input id="i_k" inputmode="numeric" value="${i.kmInt||''}"></div><div><label>ou a cada (meses)</label><input id="i_m" inputmode="numeric" value="${i.mesInt||''}"></div>
+  <div><label>Última troca (km)</label><input id="i_uk" inputmode="numeric" value="${i.ultKm??''}"></div><div><label>Última troca (data)</label><input id="i_ud" type="date" value="${i.ultData||''}"></div></div>
+  <label>Observação</label><textarea id="i_nt" rows="3">${esc(i.nota||'')}</textarea><p class="mut">Vale o que vencer primeiro (km ou tempo).</p>
+  <div class="row"><button onclick="salvarItem('${id||''}')">Salvar</button><button class="sec" onclick="fechar()">Cancelar</button>${id?`<button class="dng" onclick="delItem('${id}')">Excluir</button>`:''}</div>`)}
+function salvarItem(id){const v=veic();if(!val('i_n').trim()){alert('Informe o nome.');return}
+  const d={nome:val('i_n').trim(),kmInt:num('i_k')||null,mesInt:num('i_m')||null,ultKm:num('i_uk'),ultData:val('i_ud')||null,nota:val('i_nt').trim()};
+  if(id)Object.assign(v.itens.find(x=>x.id===id),d);else v.itens.push({id:uid(),...d});
+  save();fechar();render()}
+function completarPlano(){const v=veic(),k=planoDe(v),ja=new Set(v.itens.map(i=>i.nome.toLowerCase()));let n=0;
+  PLANOS[k].forEach(p=>{const ex=v.itens.find(i=>i.nome.toLowerCase()===p[0].toLowerCase());
+    if(ex){if(!ex.nota&&p[3])ex.nota=p[3]}else{v.itens.push(itemDe(p));n++}});
+  save();render();alert(n?`${n} item(ns) adicionado(s) ao plano. Eles aparecem como "Sem registro".`:'O plano já tem todos os itens sugeridos. Observações foram completadas.')}
+function delItem(id){const v=veic();if(confirm('Excluir este item do plano?')){v.itens=v.itens.filter(x=>x.id!==id);save();fechar();render()}}
+
+/* ---------- avisos / backup ---------- */
+function pendentes(v){return v.itens.map(i=>({i,s:status(i,v)})).filter(x=>x.s.k==='bad'||x.s.k==='warn')}
+function resumoTexto(v){const p=pendentes(v);
+  return `🚗 ${v.apelido||v.modelo} (${fmtKm(v.km)})\n`+(p.length?p.map(x=>`• ${x.i.nome}: ${x.s.t.toLowerCase()} (${x.s.det})`).join('\n'):'Tudo em dia!')}
+function agendarNativo(){if(!NATIVO)return;const v=veic();
+  if(!v){CarroAndroid.agendar(0,'','');return}
+  const amanha9=()=>{const d=new Date();d.setDate(d.getDate()+1);d.setHours(9,0,0,0);return d.getTime()};
+  const p=pendentes(v);
+  if(p.length){CarroAndroid.agendar(amanha9(),'Manutenção do '+(v.apelido||v.modelo),p.map(x=>'• '+x.i.nome+': '+x.s.t.toLowerCase()).join('\n'));return}
+  // nada pendente: agenda para o dia em que o primeiro item entra em "em breve"
+  let menor=null;
+  v.itens.forEach(i=>{if(i.ultKm==null&&!i.ultData)return;
+    if(i.mesInt&&i.ultData){const d=new Date(addMeses(i.ultData,i.mesInt)+'T09:00:00');d.setDate(d.getDate()-30);if(!menor||d<menor)menor=d}
+    if(i.kmInt&&i.ultKm!=null&&v.kmMes>0){const rem=i.ultKm+i.kmInt-v.km-1000;if(rem>0){const d=new Date();d.setDate(d.getDate()+Math.round(rem/v.kmMes*30));d.setHours(9,0,0,0);if(!menor||d<menor)menor=d}}});
+  if(menor&&menor.getTime()>Date.now())CarroAndroid.agendar(menor.getTime(),'Manutenção do '+(v.apelido||v.modelo),'Um item do plano está perto de vencer. Abra o app para ver.');
+  else CarroAndroid.agendar(0,'','')}
+async function avisosAoAbrir(){agendarNativo();const v=veic();if(!v)return;if(NATIVO){const b=pendentes(v).filter(x=>x.s.k==='bad');if(b.length)CarroAndroid.avisarAgora('Manutenção vencida',b.map(x=>x.i.nome).join(', '));return}if(!('Notification' in window)||Notification.permission!=='granted')return;
+  const p=pendentes(v).filter(x=>x.s.k==='bad');if(!p.length)return;
+  const txt=p.map(x=>x.i.nome).join(', ');
+  try{const r=await navigator.serviceWorker.getRegistration();r?r.showNotification('Manutenção vencida',{body:txt,icon:'icons/icon-192.png'}):new Notification('Manutenção vencida',{body:txt})}catch(e){}}
+async function ativarAvisos(){if(NATIVO){CarroAndroid.pedirPermissao();setTimeout(agendarNativo,1500);alert('Se o Android pedir, permita as notificações do app.');return}if(!('Notification' in window)){alert('Este navegador não suporta notificações.');return}
+  const r=await Notification.requestPermission();render();if(r==='granted')avisosAoAbrir()}
+function zap(){const v=veic(),u='https://wa.me/?text='+encodeURIComponent(resumoTexto(v));NATIVO?location.href=u:window.open(u,'_blank')}
+function exportar(){if(NATIVO){CarroAndroid.compartilhar(JSON.stringify(S));return}const b=new Blob([JSON.stringify(S,null,1)],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=`meu-carro-em-dia-${hoje()}.json`;a.click()}
+function importar(f){if(!f)return;const r=new FileReader();r.onload=()=>{try{const d=JSON.parse(r.result);if(!Array.isArray(d.v))throw 0;if(!confirm('Substituir os dados atuais pelo backup?'))return;S=d;save();render()}catch(e){alert('Arquivo de backup inválido.')}};r.readAsText(f)}
+
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{tab=b.dataset.t;render();scrollTo(0,0)});
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+render();avisosAoAbrir();
+</script>
+</body>
+</html>
